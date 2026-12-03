@@ -1,12 +1,8 @@
 fastapi
 uvicorn
-sqlalchemy
-alembic
 pydantic
 httpx
 pytest
-respx
-
-# Existing desktop GUI and PDF reporting dependencies
+numpy
 matplotlib
 fpdf2

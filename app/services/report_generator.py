@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 from fpdf import FPDF
-from csv_logger import DEFAULT_LOG_PATH, get_summary
+from app.services.csv_logger import DEFAULT_LOG_PATH, get_summary
 
 
 def generate_report(

@@ -2,7 +2,7 @@ import csv
 from datetime import datetime
 from pathlib import Path
 
-import physics
+from app.physics import physics
 
 DEFAULT_LOG_PATH = Path(__file__).resolve().with_name("launch.csv")
 

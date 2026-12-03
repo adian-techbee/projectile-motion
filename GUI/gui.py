@@ -1,14 +1,14 @@
 import math
 import tkinter as tk
 from tkinter import filedialog, messagebox
-from report_generator import generate_report
+from app.services.report_generator import generate_report
 from matplotlib.backends._backend_tk import NavigationToolbar2Tk
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
 
-import physics
-import csv_logger
+from app.physics import physics
+from app.services import csv_logger
 
 
 def get_trajectory_points(proj: physics.Projectile, steps: int = 120):

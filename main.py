@@ -1,4 +1,4 @@
-from physics import (
+from app.physics.physics import (
     Projectile,
     calculate_projectile_motion,
     generate_trajectory,
