@@ -1,5 +1,6 @@
 from sqlalchemy.orm import Session
 
+from app.models.simulation import Simulation
 from app.physics.physics import (
     Projectile,
     calculate_projectile_motion,
@@ -7,10 +8,10 @@ from app.physics.physics import (
     velocity_at_time,
 )
 from app.repositories import simulation_repository
-from app.schemas.simulation import SimulationCreate
+from app.schemas.simulation import SimulationCreate, SimulationUpdate
 
 
-def create_simulation(db: Session, data: SimulationCreate):
+def create_simulation(db: Session, data: SimulationCreate) -> Simulation:
     projectile = Projectile(
         initial_velocity=data.initial_velocity,
         angle=data.angle,
@@ -37,8 +38,20 @@ def create_simulation(db: Session, data: SimulationCreate):
     return simulation_repository.create_simulation(db, simulation_data, points)
 
 
-def update_simulation(db: Session, simulation_id: int, data: SimulationCreate):
-    existing_simulation = simulation_repository.get_simulation(db, simulation_id)
+def get_simulation(db: Session, simulation_id: int) -> Simulation | None:
+    return simulation_repository.get_simulation_by_id(db, simulation_id)
+
+
+def list_simulations(db: Session) -> list[Simulation]:
+    return simulation_repository.list_simulations(db)
+
+
+def update_simulation(
+    db: Session, simulation_id: int, data: SimulationUpdate
+) -> Simulation | None:
+    existing_simulation = simulation_repository.get_simulation_by_id(
+        db, simulation_id
+    )
     if existing_simulation is None:
         return None
 
@@ -48,7 +61,7 @@ def update_simulation(db: Session, simulation_id: int, data: SimulationCreate):
         "y_initial": existing_simulation.y_initial,
         "gravity": existing_simulation.gravity,
     }
-    data.model_dump(exclude_unset=True, exclude_none=True)
+    inputs.update(data.model_dump(exclude_unset=True, exclude_none=True))
 
     projectile = Projectile(**inputs)
     flight_time, max_height, horizontal_range = calculate_projectile_motion(projectile)
@@ -70,3 +83,7 @@ def update_simulation(db: Session, simulation_id: int, data: SimulationCreate):
     return simulation_repository.update_simulation(
         db, simulation_id, simulation_data, points
     )
+
+
+def delete_simulation(db: Session, simulation_id: int) -> bool:
+    return simulation_repository.delete_simulation(db, simulation_id)

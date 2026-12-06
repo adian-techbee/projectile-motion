@@ -19,12 +19,22 @@ HEADERS = [
 ]
 
 
-def log_launch(proj: physics.Projectile, filename: str | Path = DEFAULT_LOG_PATH):
+def log_launch(
+    proj: physics.Projectile,
+    filename: str | Path = DEFAULT_LOG_PATH,
+    *,
+    metrics: tuple[float, float, float, float] | None = None,
+):
     file_path = Path(filename)
     write_header = not file_path.exists() or file_path.stat().st_size == 0
 
-    flight_time, max_height, horizontal_range = physics.calculate_projectile_motion(proj)
-    _, _, impact_speed = physics.velocity_at_time(proj, flight_time)
+    if metrics is None:
+        flight_time, max_height, horizontal_range = (
+            physics.calculate_projectile_motion(proj)
+        )
+        _, _, impact_speed = physics.velocity_at_time(proj, flight_time)
+    else:
+        flight_time, max_height, horizontal_range, impact_speed = metrics
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     with open(file_path, mode="a", newline="", encoding="utf-8") as file:

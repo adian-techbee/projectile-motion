@@ -1,0 +1,1 @@
+"""Projectile motion simulator application package."""

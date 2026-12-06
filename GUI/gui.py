@@ -9,6 +9,11 @@ from matplotlib.figure import Figure
 
 from app.physics import physics
 from app.services import csv_logger
+from app.services.weather_service import (
+    WeatherServiceError,
+    WindObservation,
+    get_current_wind,
+)
 
 
 def get_trajectory_points(proj: physics.Projectile, steps: int = 120):
@@ -32,6 +37,47 @@ def get_trajectory_points(proj: physics.Projectile, steps: int = 120):
         ys.append(0.0)
 
     return ts, xs, ys
+
+
+def calculate_launch_result(
+    projectile: physics.Projectile,
+    *,
+    air_resistance: bool = False,
+    mass_kg: float | None = None,
+    diameter_m: float | None = None,
+    drag_coefficient: float = 0.47,
+    wind: WindObservation | None = None,
+) -> tuple[list[tuple[float, float, float]], float, float, float, float]:
+    if air_resistance:
+        if mass_kg is None or diameter_m is None:
+            raise ValueError("Mass and diameter are required for air resistance.")
+        result = physics.simulate_with_air_resistance(
+            projectile,
+            mass_kg=mass_kg,
+            diameter_m=diameter_m,
+            drag_coefficient=drag_coefficient,
+            wind_east_m_s=wind.eastward_component_m_s if wind is not None else 0.0,
+        )
+        return (
+            list(result.trajectory),
+            result.flight_time_s,
+            result.max_height_m,
+            result.horizontal_displacement_m,
+            result.impact_speed_m_s,
+        )
+
+    times, xs, ys = get_trajectory_points(projectile)
+    flight_time, max_height, horizontal_displacement = (
+        physics.calculate_projectile_motion(projectile)
+    )
+    if wind is not None:
+        eastward_wind = wind.eastward_component_m_s
+        xs = [x + eastward_wind * time for time, x in zip(times, xs)]
+        horizontal_displacement += eastward_wind * flight_time
+
+    _, _, impact_speed = physics.velocity_at_time(projectile, flight_time)
+    points = list(zip(times, xs, ys))
+    return points, flight_time, max_height, horizontal_displacement, impact_speed
 
 
 def setup_empty_axes(ax):
@@ -105,6 +151,49 @@ def create_gui():
         ent.pack(side="left", padx=(0, 8))
         entries[label_text] = ent
 
+    advanced_defaults = {
+        "Mass (kg):": "0.145",
+        "Diameter (m):": "0.074",
+        "Drag coefficient:": "0.47",
+        "Latitude:": "",
+        "Longitude:": "",
+    }
+    advanced_entries = {}
+    model_options_frame = tk.Frame(bottom_frame)
+    model_options_frame.pack(pady=(0, 4))
+    air_resistance_var = tk.BooleanVar(value=False)
+    wind_var = tk.BooleanVar(value=False)
+    tk.Checkbutton(
+        model_options_frame,
+        text="Air resistance",
+        variable=air_resistance_var,
+    ).pack(side="left", padx=8)
+    tk.Checkbutton(
+        model_options_frame,
+        text="Use live wind",
+        variable=wind_var,
+    ).pack(side="left", padx=8)
+
+    advanced_input_frame = tk.Frame(bottom_frame)
+    advanced_input_frame.pack(pady=(0, 8))
+    for label_text, default_value in advanced_defaults.items():
+        label = tk.Label(advanced_input_frame, text=label_text, font=("Arial", 9))
+        label.pack(side="left", padx=(6, 2))
+        entry = tk.Entry(advanced_input_frame, width=8, font=("Arial", 9))
+        entry.insert(0, default_value)
+        entry.pack(side="left", padx=(0, 6))
+        advanced_entries[label_text] = entry
+
+    tk.Label(
+        bottom_frame,
+        text=(
+            "Drag values default to a baseball example; air density is fixed at "
+            "1.225 kg/m³. Wind uses the east-west component."
+        ),
+        font=("Arial", 8),
+        fg="#4b5563",
+    ).pack(pady=(0, 6))
+
     def cancel_animation():
         nonlocal after_id
         if after_id is not None:
@@ -113,12 +202,36 @@ def create_gui():
 
     def read_number(name):
         try:
-            value = float(entries[name].get())
+            entry = entries.get(name, advanced_entries.get(name))
+            if entry is None:
+                raise ValueError(f"Unknown input field: {name}")
+            value = float(entry.get())
         except ValueError:
             raise ValueError(f"Enter a number for {name.rstrip(':')}.") from None
         if not math.isfinite(value):
             raise ValueError(f"Enter a finite number for {name.rstrip(':')}.")
         return value
+
+    def read_simulation_options():
+        air_resistance = air_resistance_var.get()
+        use_wind = wind_var.get()
+        try:
+            mass_kg = read_number("Mass (kg):") if air_resistance else None
+            diameter_m = read_number("Diameter (m):") if air_resistance else None
+            drag_coefficient = (
+                read_number("Drag coefficient:") if air_resistance else 0.47
+            )
+            wind = None
+            if use_wind:
+                latitude = read_number("Latitude:")
+                longitude = read_number("Longitude:")
+                stats_label.config(text="Fetching current wind from Open-Meteo...")
+                window.update_idletasks()
+                wind = get_current_wind(latitude, longitude)
+            return air_resistance, mass_kg, diameter_m, drag_coefficient, wind
+        except (ValueError, WeatherServiceError) as err:
+            messagebox.showerror("Simulation Error", str(err))
+            return None
 
     def read_launches(*angle_fields):
         try:
@@ -146,26 +259,67 @@ def create_gui():
         launches = read_launches(first_angle_field)
         if not launches:
             return
+        options = read_simulation_options()
+        if options is None:
+            return
         cancel_animation()
         proj = launches[0]
         v, angle, y0, g = proj.initial_velocity, proj.angle, proj.y_initial, proj.gravity
 
-        csv_logger.log_launch(proj)
+        air_resistance, mass_kg, diameter_m, drag_coefficient, wind = options
+        try:
+            points, flight_time, max_height, horizontal_range, impact_speed = (
+                calculate_launch_result(
+                    proj,
+                    air_resistance=air_resistance,
+                    mass_kg=mass_kg,
+                    diameter_m=diameter_m,
+                    drag_coefficient=drag_coefficient,
+                    wind=wind,
+                )
+            )
+        except ValueError as err:
+            messagebox.showerror("Simulation Error", str(err))
+            return
 
-        flight_time, max_height, horizontal_range = physics.calculate_projectile_motion(proj)
-        _, _, impact_speed = physics.velocity_at_time(proj, flight_time)
-        vx0, vy0 = physics.velocity_components(proj)
-        x_peak = vx0 * max(vy0 / g, 0.0)
-
-        ts, xs, ys = get_trajectory_points(proj)
+        csv_logger.log_launch(
+            proj,
+            metrics=(flight_time, max_height, horizontal_range, impact_speed),
+        )
+        ts, xs, ys = map(list, zip(*points))
+        if air_resistance:
+            peak_index = max(range(len(ys)), key=ys.__getitem__)
+            x_peak = xs[peak_index]
+        else:
+            vx0, vy0 = physics.velocity_components(proj)
+            peak_time = max(vy0 / g, 0.0)
+            x_peak = vx0 * peak_time
+            if wind is not None:
+                x_peak += wind.eastward_component_m_s * peak_time
+        mode = []
+        if air_resistance:
+            mode.append("air resistance")
+        if wind is not None:
+            mode.append("live wind")
+        mode_label = " + ".join(mode) if mode else "ideal physics"
 
         # Lock axis bounds before animation starts so the chart stays steady
         ax.clear()
         ax.axhline(0, color="black", linewidth=1)
-        ax.set_title(f"Trajectory (v₀ = {v} m/s, θ = {angle}°, y₀ = {y0} m, g = {g} m/s²)")
-        ax.set_xlabel("Horizontal Distance X (m)")
+        ax.set_title(
+            f"Trajectory — {mode_label} "
+            f"(v₀ = {v} m/s, θ = {angle}°, y₀ = {y0} m, g = {g} m/s²)"
+        )
+        x_label = (
+            "East-West Displacement X (m)"
+            if wind is not None
+            else "Horizontal Distance X (m)"
+        )
+        ax.set_xlabel(x_label)
         ax.set_ylabel("Height Y (m)")
-        ax.set_xlim(0, max(horizontal_range * 1.1, 1.0))
+        x_min, x_max = min(xs), max(xs)
+        x_padding = max((x_max - x_min) * 0.1, 1.0)
+        ax.set_xlim(min(0.0, x_min) - x_padding, max(0.0, x_max) + x_padding)
         ax.set_ylim(0, max(max_height * 1.15, 1.0))
         ax.grid(True, linestyle="--", alpha=0.5)
 
@@ -192,9 +346,9 @@ def create_gui():
                 after_id = None
                 stats_label.config(
                     text=(
-                        f"Flight Time: {flight_time:.2f} s   |   "
+                        f"{mode_label}   |   Flight Time: {flight_time:.2f} s   |   "
                         f"Max Height: {max_height:.2f} m   |   "
-                        f"Range: {horizontal_range:.2f} m   |   "
+                        f"Horizontal displacement: {horizontal_range:.2f} m   |   "
                         f"Impact Speed: {impact_speed:.2f} m/s"
                     )
                 )
@@ -205,13 +359,33 @@ def create_gui():
         launches = read_launches(first_angle_field, second_angle_field)
         if not launches:
             return
+        options = read_simulation_options()
+        if options is None:
+            return
         cancel_animation()
         setup_empty_axes(ax)
         ax.set_title("Launch Angle Comparison")
+        air_resistance, mass_kg, diameter_m, drag_coefficient, wind = options
+        results = []
 
-        for proj, line_style in zip(launches, ("-", "--")):
-            flight_time, max_height, horizontal_range = physics.calculate_projectile_motion(proj)
-            _, xs, ys = get_trajectory_points(proj)
+        for proj in launches:
+            try:
+                result = calculate_launch_result(
+                    proj,
+                    air_resistance=air_resistance,
+                    mass_kg=mass_kg,
+                    diameter_m=diameter_m,
+                    drag_coefficient=drag_coefficient,
+                    wind=wind,
+                )
+            except ValueError as err:
+                messagebox.showerror("Simulation Error", str(err))
+                return
+            results.append((proj, result))
+
+        for (proj, result), line_style in zip(results, ("-", "--")):
+            points, flight_time, max_height, horizontal_range, impact_speed = result
+            _, xs, ys = zip(*points)
             ax.plot(
                 xs,
                 ys,
@@ -222,17 +396,33 @@ def create_gui():
                     f"Peak {max_height:.2f} m · Flight {flight_time:.2f} s"
                 ),
             )
-            csv_logger.log_launch(proj)
+            csv_logger.log_launch(
+                proj,
+                metrics=(flight_time, max_height, horizontal_range, impact_speed),
+            )
 
         ax.autoscale()
         ax.legend()
-        stats_label.config(text="Two launches compared at the same speed, height, and gravity.")
+        mode_label = "air resistance" if air_resistance else "ideal physics"
+        if wind is not None:
+            mode_label += " + live wind"
+        stats_label.config(
+            text=(
+                f"Two launches compared using {mode_label} at the same "
+                "speed, height, and gravity."
+            )
+        )
         canvas.draw_idle()
 
     def reset_simulator():
         cancel_animation()
         for name in field_names:
             entries[name].delete(0, tk.END)
+        for name, default_value in advanced_defaults.items():
+            advanced_entries[name].delete(0, tk.END)
+            advanced_entries[name].insert(0, default_value)
+        air_resistance_var.set(False)
+        wind_var.set(False)
         setup_empty_axes(ax)
         canvas.draw_idle()
         stats_label.config(text="Enter launch parameters below and click Launch.")

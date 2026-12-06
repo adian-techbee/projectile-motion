@@ -3,6 +3,7 @@ uvicorn
 pydantic
 httpx
 pytest
-numpy
 matplotlib
 fpdf2
+SQLAlchemy
+alembic

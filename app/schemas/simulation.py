@@ -23,14 +23,18 @@ class SimulationSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 class SimulationCreate(BaseModel):
-    initial_velocity: float = Field(..., ge=0)
-    angle: float
-    y_initial: float = Field(default=0.0, ge=0)
-    gravity: float = Field(default=9.81, gt=0)
+    initial_velocity: float = Field(..., ge=0, allow_inf_nan=False)
+    angle: float = Field(..., allow_inf_nan=False)
+    y_initial: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    gravity: float = Field(default=9.81, gt=0, allow_inf_nan=False)
 
 
 class SimulationUpdate(BaseModel):
-    initial_velocity: float | None = Field(default=None, ge=0)
-    angle: float | None = None
-    y_initial: float | None = Field(default=None, ge=0)
-    gravity: float | None = Field(default=None, gt=0)
+    initial_velocity: float | None = Field(
+        default=None, ge=0, allow_inf_nan=False
+    )
+    angle: float | None = Field(default=None, allow_inf_nan=False)
+    y_initial: float | None = Field(
+        default=None, ge=0, allow_inf_nan=False
+    )
+    gravity: float | None = Field(default=None, gt=0, allow_inf_nan=False)
