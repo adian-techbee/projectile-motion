@@ -2,6 +2,7 @@ import pytest
 
 from app.physics.physics import (
     Projectile,
+    angle_solver,
     calculate_projectile_motion,
     generate_trajectory,
     simulate_with_air_resistance,
@@ -117,3 +118,54 @@ def test_air_resistance_rejects_invalid_parameters(parameter, value):
 
     with pytest.raises(ValueError):
         simulate_with_air_resistance(projectile, **arguments)
+
+def test_angle_solver_returns_two_angles_for_reachable_target():
+    angles = angle_solver(initial_velocity=20, target_distance=35)
+
+    assert len(angles) == 2
+    assert angles == sorted(angles)
+    for angle in angles:
+        projectile = Projectile(initial_velocity=20, angle=angle)
+        assert calculate_projectile_motion(projectile)[2] == pytest.approx(35)
+
+
+def test_angle_solver_returns_one_angle_at_maximum_range():
+    maximum_range = 20**2 / 9.81
+
+    angles = angle_solver(initial_velocity=20, target_distance=maximum_range)
+
+    assert angles == pytest.approx([45])
+
+
+def test_angle_solver_returns_no_angles_for_unreachable_target():
+    assert angle_solver(initial_velocity=20, target_distance=45) == []
+
+
+def test_angle_solver_handles_nonzero_launch_height():
+    angles = angle_solver(initial_velocity=20, target_distance=40, y_initial=10)
+
+    assert angles
+    for angle in angles:
+        projectile = Projectile(
+            initial_velocity=20,
+            angle=angle,
+            y_initial=10,
+        )
+        assert calculate_projectile_motion(projectile)[2] == pytest.approx(40)
+
+
+@pytest.mark.parametrize(
+    ("initial_velocity", "target_distance", "y_initial", "gravity"),
+    [
+        (0, 10, 0, 9.81),
+        (20, 0, 0, 9.81),
+        (20, 10, -1, 9.81),
+        (20, 10, 0, 0),
+        (float("nan"), 10, 0, 9.81),
+    ],
+)
+def test_angle_solver_rejects_invalid_inputs(
+    initial_velocity, target_distance, y_initial, gravity
+):
+    with pytest.raises(ValueError):
+        angle_solver(initial_velocity, target_distance, y_initial, gravity)

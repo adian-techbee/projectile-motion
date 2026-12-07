@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field, model_validator
 from app.api.simulations import router as simulations_router
 from app.physics.physics import (
     Projectile,
+    angle_solver,
     calculate_projectile_motion,
     generate_trajectory,
     simulate_with_air_resistance,
@@ -17,6 +18,13 @@ app.include_router(simulations_router)
 class ProjectileData(BaseModel):
     initial_velocity: float = Field(ge=0, allow_inf_nan=False)
     angle: float = Field(allow_inf_nan=False)
+    y_initial: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    gravity: float = Field(default=9.81, gt=0, allow_inf_nan=False)
+
+
+class TargetProjectileData(BaseModel):
+    initial_velocity: float = Field(gt=0, allow_inf_nan=False)
+    target_distance: float = Field(gt=0, allow_inf_nan=False)
     y_initial: float = Field(default=0.0, ge=0, allow_inf_nan=False)
     gravity: float = Field(default=9.81, gt=0, allow_inf_nan=False)
 
@@ -162,4 +170,49 @@ def realistic_projectile_motion(data: RealisticProjectileData):
             "Quadratic air resistance with RK4 integration; vertical wind is "
             "ignored. Air density is fixed at 1.225 kg/m^3."
         ),
+    }
+@app.post("/projectile_motion/target")
+def projectile_motion_target(data: TargetProjectileData):
+    try:
+        angles = angle_solver(
+            initial_velocity=data.initial_velocity,
+            target_distance=data.target_distance,
+            y_initial=data.y_initial,
+            gravity=data.gravity,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+
+    solutions = []
+    for angle in angles:
+        projectile = Projectile(
+            initial_velocity=data.initial_velocity,
+            angle=angle,
+            y_initial=data.y_initial,
+            gravity=data.gravity,
+        )
+        flight_time, max_height, horizontal_range = calculate_projectile_motion(
+            projectile
+        )
+        step = flight_time / 100 if flight_time > 0 else 0.1
+        solutions.append(
+            {
+                "angle_degrees": angle,
+                "flight_time_s": flight_time,
+                "max_height_m": max_height,
+                "horizontal_range_m": horizontal_range,
+                "trajectory": [
+                    {"time": time, "x": x, "y": y}
+                    for time, x, y in generate_trajectory(projectile, dt=step)
+                ],
+            }
+        )
+
+    return {
+        "reachable": bool(solutions),
+        "solutions": solutions,
+        "model": "Ideal projectile motion without air resistance or wind.",
     }

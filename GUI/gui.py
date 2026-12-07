@@ -1,7 +1,12 @@
 import math
 import tkinter as tk
 from tkinter import filedialog, messagebox
-from app.services.report_generator import generate_report
+from app.services.report_generator import (
+    DEFAULT_IMAGE_PATH,
+    DEFAULT_PDF_PATH,
+    REPORT_DIR,
+    generate_report,
+)
 from matplotlib.backends._backend_tk import NavigationToolbar2Tk
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
@@ -129,6 +134,16 @@ def create_gui():
     bottom_frame.pack(side="bottom", fill="x", padx=20, pady=15)
     input_frame = tk.Frame(bottom_frame)
     input_frame.pack(pady=(0, 8))
+    target_input_frame = tk.Frame(bottom_frame)
+    target_input_frame.pack(pady=(0, 8))
+    target_distance_field = "Target distance (m):"
+    tk.Label(
+        target_input_frame,
+        text=target_distance_field,
+        font=("Arial", 10),
+    ).pack(side="left", padx=(8, 2))
+    target_distance_entry = tk.Entry(target_input_frame, width=10, font=("Arial", 10))
+    target_distance_entry.pack(side="left", padx=(0, 8))
     button_frame = tk.Frame(bottom_frame)
     button_frame.pack()
 
@@ -141,7 +156,7 @@ def create_gui():
         "Height (m):",
         "Gravity (m/s²):",
     ]
-    entries = {}
+    entries = {target_distance_field: target_distance_entry}
 
     for label_text in field_names:
         lbl = tk.Label(input_frame, text=label_text, font=("Arial", 10))
@@ -414,10 +429,102 @@ def create_gui():
         )
         canvas.draw_idle()
 
+    def find_target_angles():
+        if air_resistance_var.get() or wind_var.get():
+            messagebox.showerror(
+                "Targeting Error",
+                "Targeting currently supports ideal motion only. "
+                "Disable air resistance and live wind first.",
+            )
+            return
+
+        try:
+            initial_velocity = read_number("Velocity (m/s):")
+            target_distance = read_number(target_distance_field)
+            y_initial = read_number("Height (m):")
+            gravity = read_number("Gravity (m/s²):")
+            if initial_velocity <= 0:
+                raise ValueError("Initial velocity must be greater than 0.")
+            if target_distance <= 0:
+                raise ValueError("Target distance must be greater than 0.")
+            if y_initial < 0:
+                raise ValueError("Initial height cannot be negative.")
+            if gravity <= 0:
+                raise ValueError("Gravity must be greater than 0.")
+            angles = physics.angle_solver(
+                initial_velocity,
+                target_distance,
+                y_initial,
+                gravity,
+            )
+        except (ValueError, OverflowError) as err:
+            messagebox.showerror("Targeting Error", str(err))
+            return
+
+        cancel_animation()
+        setup_empty_axes(ax)
+        ax.set_title(f"Targeting {target_distance:g} m")
+        if not angles:
+            ax.axvline(
+                target_distance,
+                color="#ef4444",
+                linestyle=":",
+                label="Unreachable target",
+            )
+            ax.set_xlim(0, max(50, target_distance * 1.1))
+            ax.legend()
+            stats_label.config(
+                text=f"No upward launch angle reaches {target_distance:g} m."
+            )
+            canvas.draw_idle()
+            return
+
+        for angle in angles:
+            projectile = physics.Projectile(
+                initial_velocity=initial_velocity,
+                angle=angle,
+                y_initial=y_initial,
+                gravity=gravity,
+            )
+            flight_time, max_height, horizontal_range = (
+                physics.calculate_projectile_motion(projectile)
+            )
+            step = flight_time / 120 if flight_time > 0 else 0.1
+            points = list(physics.generate_trajectory(projectile, dt=step))
+            _, xs, ys = zip(*points)
+            ax.plot(
+                xs,
+                ys,
+                linewidth=2,
+                label=(
+                    f"{angle:.2f}° | Range {horizontal_range:.2f} m | "
+                    f"Peak {max_height:.2f} m | Flight {flight_time:.2f} s"
+                ),
+            )
+
+        ax.axvline(
+            target_distance,
+            color="#4b5563",
+            linestyle=":",
+            label=f"Target {target_distance:g} m",
+        )
+        ax.autoscale()
+        ax.set_xlim(left=0)
+        ax.legend()
+        stats_label.config(
+            text=(
+                f"Target reachable at "
+                f"{', '.join(f'{angle:.2f}°' for angle in angles)} "
+                "(ideal motion)."
+            )
+        )
+        canvas.draw_idle()
+
     def reset_simulator():
         cancel_animation()
         for name in field_names:
             entries[name].delete(0, tk.END)
+        entries[target_distance_field].delete(0, tk.END)
         for name, default_value in advanced_defaults.items():
             advanced_entries[name].delete(0, tk.END)
             advanced_entries[name].insert(0, default_value)
@@ -457,6 +564,15 @@ def create_gui():
     )
     compare_button.pack(side="right", padx=(0, 6))
 
+    target_button = tk.Button(
+        button_frame,
+        text="Find Target Angles",
+        font=("Arial", 10),
+        command=find_target_angles,
+        padx=14,
+    )
+    target_button.pack(side="right", padx=(0, 6))
+
     def save_graph():
         file_path = filedialog.asksaveasfilename(
             defaultextension=".png",
@@ -477,6 +593,8 @@ def create_gui():
 
     def export_pdf():
         file_path = filedialog.asksaveasfilename(
+            initialdir=REPORT_DIR,
+            initialfile=DEFAULT_PDF_PATH.name,
             defaultextension=".pdf",
             filetypes=[("PDF files", "*.pdf")],
         )
@@ -484,10 +602,10 @@ def create_gui():
             return
 
         try:
-            temp_image = "trajectory.png"
-            fig.savefig(temp_image, dpi=150)
+            DEFAULT_IMAGE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            fig.savefig(DEFAULT_IMAGE_PATH, dpi=150)
             generate_report(
-                image_path=temp_image,
+                image_path=DEFAULT_IMAGE_PATH,
                 output_pdf=file_path,
             )
             messagebox.showinfo("Exported", f"Lab report saved to:\n{file_path}")

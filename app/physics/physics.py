@@ -195,6 +195,46 @@ def velocity_at_time(projectile: Projectile, t: float):
     speed = math.sqrt(vx**2 + vy**2)
     return vx, vy, speed
 
+def angle_solver(
+    initial_velocity: float,
+    target_distance: float,
+    y_initial: float = 0.0,
+    gravity: float = 9.81,
+) -> list[float]:
+    parameters = (
+        ("initial_velocity", initial_velocity, 0.0),
+        ("target_distance", target_distance, 0.0),
+        ("y_initial", y_initial, 0.0),
+        ("gravity", gravity, 0.0),
+    )
+    for name, value, minimum in parameters:
+        if not math.isfinite(value) or value < minimum or (
+            name != "y_initial" and value == minimum
+        ):
+            comparison = "non-negative" if name == "y_initial" else "positive"
+            raise ValueError(f"{name} must be finite and {comparison}.")
+
+    a = gravity * target_distance**2 / (2 * initial_velocity**2)
+    b = -target_distance
+    c = a - y_initial
+    discriminant = b**2 - 4 * a * c
+    tolerance = 1e-12 * max(b**2, abs(4 * a * c), 1.0)
+
+    if discriminant < -tolerance:
+        return []
+    if abs(discriminant) <= tolerance:
+        discriminant = 0.0
+
+    roots = (
+        (-b + math.sqrt(discriminant)) / (2 * a),
+        (-b - math.sqrt(discriminant)) / (2 * a),
+    )
+    angles = sorted(
+        math.degrees(math.atan(root))
+        for root in roots
+        if root >= 0
+    )
+    return angles[:1] if discriminant == 0 else angles
 
 def compare_launches(*projectiles: Projectile):
     if not projectiles:

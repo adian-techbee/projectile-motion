@@ -196,3 +196,45 @@ def test_realistic_prediction_returns_502_when_weather_fails(monkeypatch):
     )
 
     assert response.status_code == 502
+
+def test_target_prediction_returns_solutions():
+    client = TestClient(app)
+
+    response = client.post(
+        "/projectile_motion/target",
+        json={"initial_velocity": 20, "target_distance": 35},
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["reachable"] is True
+    assert len(result["solutions"]) == 2
+    assert result["solutions"][0]["angle_degrees"] < result["solutions"][1]["angle_degrees"]
+    assert result["solutions"][0]["trajectory"][-1]["x"] == pytest.approx(35)
+
+
+def test_target_prediction_reports_unreachable_target():
+    client = TestClient(app)
+
+    response = client.post(
+        "/projectile_motion/target",
+        json={"initial_velocity": 20, "target_distance": 45},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "reachable": False,
+        "solutions": [],
+        "model": "Ideal projectile motion without air resistance or wind.",
+    }
+
+
+def test_target_prediction_rejects_invalid_inputs():
+    client = TestClient(app)
+
+    response = client.post(
+        "/projectile_motion/target",
+        json={"initial_velocity": 0, "target_distance": 35},
+    )
+
+    assert response.status_code == 422

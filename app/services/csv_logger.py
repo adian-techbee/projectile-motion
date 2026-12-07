@@ -4,7 +4,7 @@ from pathlib import Path
 
 from app.physics import physics
 
-DEFAULT_LOG_PATH = Path(__file__).resolve().with_name("launch.csv")
+DEFAULT_LOG_PATH = Path(__file__).resolve().parents[2]  / "launches" / "launches.csv"
 
 HEADERS = [
     "timestamp",
@@ -26,8 +26,8 @@ def log_launch(
     metrics: tuple[float, float, float, float] | None = None,
 ):
     file_path = Path(filename)
+    file_path.parent.mkdir(parents=True, exist_ok=True)
     write_header = not file_path.exists() or file_path.stat().st_size == 0
-
     if metrics is None:
         flight_time, max_height, horizontal_range = (
             physics.calculate_projectile_motion(proj)
