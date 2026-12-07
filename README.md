@@ -245,6 +245,19 @@ Keep only finite roots that produce upward launch angles in the range $0 \le \th
 - Zero or negative speed/distance, non-finite values, and invalid gravity are rejected as invalid input.
 - API tests cover both reachable and unreachable responses; physics tests exercise the solver independently of FastAPI.
 
+## CSV and PDF reports
+
+The GUI appends completed launches and angle comparisons to
+`launches/launches.csv`. **Export PDF** writes `report/launch_report.pdf` and
+the current graph to `report/trajectory.png`. The PDF contains aggregate
+statistics, the graph, and a calculation-details page with each logged
+launch's inputs and recorded results, along with the ideal-motion equations.
+
+The CSV currently does not record whether drag or wind was enabled or the
+associated model parameters. The report therefore identifies the equations as
+the ideal model and displays recorded result values without claiming they can
+be reproduced from the stored inputs for drag or wind runs.
+
 ## Tests
 
 ```powershell

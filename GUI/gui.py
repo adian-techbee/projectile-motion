@@ -134,16 +134,7 @@ def create_gui():
     bottom_frame.pack(side="bottom", fill="x", padx=20, pady=15)
     input_frame = tk.Frame(bottom_frame)
     input_frame.pack(pady=(0, 8))
-    target_input_frame = tk.Frame(bottom_frame)
-    target_input_frame.pack(pady=(0, 8))
     target_distance_field = "Target distance (m):"
-    tk.Label(
-        target_input_frame,
-        text=target_distance_field,
-        font=("Arial", 10),
-    ).pack(side="left", padx=(8, 2))
-    target_distance_entry = tk.Entry(target_input_frame, width=10, font=("Arial", 10))
-    target_distance_entry.pack(side="left", padx=(0, 8))
     button_frame = tk.Frame(bottom_frame)
     button_frame.pack()
 
@@ -156,7 +147,7 @@ def create_gui():
         "Height (m):",
         "Gravity (m/s²):",
     ]
-    entries = {target_distance_field: target_distance_entry}
+    entries = {}
 
     for label_text in field_names:
         lbl = tk.Label(input_frame, text=label_text, font=("Arial", 10))
@@ -178,6 +169,18 @@ def create_gui():
     model_options_frame.pack(pady=(0, 4))
     air_resistance_var = tk.BooleanVar(value=False)
     wind_var = tk.BooleanVar(value=False)
+    tk.Label(
+        model_options_frame,
+        text=target_distance_field,
+        font=("Arial", 10),
+    ).pack(side="left", padx=(8, 2))
+    target_distance_entry = tk.Entry(
+        model_options_frame,
+        width=10,
+        font=("Arial", 10),
+    )
+    target_distance_entry.pack(side="left", padx=(0, 8))
+    entries[target_distance_field] = target_distance_entry
     tk.Checkbutton(
         model_options_frame,
         text="Air resistance",
@@ -592,23 +595,17 @@ def create_gui():
     save_graphbutton.pack(side="right")
 
     def export_pdf():
-        file_path = filedialog.asksaveasfilename(
-            initialdir=REPORT_DIR,
-            initialfile=DEFAULT_PDF_PATH.name,
-            defaultextension=".pdf",
-            filetypes=[("PDF files", "*.pdf")],
-        )
-        if not file_path:
-            return
-
         try:
-            DEFAULT_IMAGE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            REPORT_DIR.mkdir(parents=True, exist_ok=True)
             fig.savefig(DEFAULT_IMAGE_PATH, dpi=150)
             generate_report(
                 image_path=DEFAULT_IMAGE_PATH,
-                output_pdf=file_path,
+                output_pdf=DEFAULT_PDF_PATH,
             )
-            messagebox.showinfo("Exported", f"Lab report saved to:\n{file_path}")
+            messagebox.showinfo(
+                "Exported",
+                f"Lab report saved to:\n{DEFAULT_PDF_PATH}",
+            )
         except FileNotFoundError:
             messagebox.showerror("Error", "No launch data found yet. Run a simulation first.")
         except Exception as e:
